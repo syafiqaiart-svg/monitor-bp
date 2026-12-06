@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monitor BP Keluarga</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: tenang, jelas, mesra warga emas
+   IDEA: buku rekod BP di klinik — satu halaman, nombor besar
+   PICTURE: tiga nombor besar + graf trend
+   COLOUR+TYPE: putih hangat, dakwat gelap, merah darah sebagai aksen; Atkinson Hyperlegible
+   LAYOUT: satu lajur, butang 56px, sedia telefon */
+:root{color-scheme:light dark;--bg:light-dark(#fbf8f5,#16110f);--card:light-dark(#fff,#221b18);--ink:light-dark(#1d1613,#f3ece8);--mute:light-dark(#6d625c,#b3a69f);--line:light-dark(#e8dfd8,#3a302b);--acc:light-dark(#b3263c,#ff7088);--acc2:light-dark(#3d5a80,#8fb0dc);--ok:#2e7d4f;--warn:#c76a00;--bad:#c62828;--low:#2f6fb5}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.5 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
+main{max-width:640px;margin:0 auto;padding:16px 16px 64px}
+h1{font-size:30px;line-height:1.1;margin:8px 0 4px}h2{font-size:22px;margin:24px 0 8px}
+.mute{color:var(--mute);font-size:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:12px 0}
+button,.btn{font:inherit;font-weight:700;min-height:56px;padding:0 20px;border-radius:14px;border:2px solid var(--acc);background:var(--acc);color:#fff;cursor:pointer;width:100%}
+button.ghost{background:transparent;color:var(--acc)}button.small{min-height:44px;width:auto;flex:none!important;white-space:nowrap;font-size:16px;padding:0 14px}
+button:disabled{opacity:.5}
+input{font:inherit;width:100%;min-height:56px;padding:8px 14px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
+input:focus,button:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
+label{display:block;font-weight:700;margin:12px 0 4px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1}
+.hide{display:none!important}
+.msg{padding:12px 14px;border-radius:12px;margin:10px 0;font-size:16px}.msg.err{background:#fde8e8;color:#8a1c1c}.msg.info{background:#e8f0fb;color:#1f3f6e}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<header class="row" style="justify-content:space-between">
+  <div style="flex:3"><h1>Monitor BP Keluarga</h1><div class="mute" id="subtitle">Tekanan darah &amp; nadi</div></div>
+  <button class="ghost small hide" id="btnLogout" style="flex:0">Log keluar</button>
+</header>
+<div id="msg"></div>
+
+<!-- LOG MASUK -->
+<section id="vLogin" class="hide">
+  <div class="card">
+    <div class="row" style="gap:6px">
+      <button class="small" id="tabMasuk">Log masuk</button>
+      <button class="small ghost" id="tabDaftar">Daftar baru</button>
+    </div>
+    <form id="fLogin">
+      <label for="email">Email</label><input id="email" type="email" autocomplete="email" required>
+      <label for="pass">Kata laluan</label><input id="pass" type="password" autocomplete="current-password" minlength="6" required>
+      <div style="height:16px"></div>
+      <button type="submit" id="btnLogin">Log masuk</button>
+    </form>
+    <p><a href="#" id="lupa" style="color:var(--acc)">Lupa kata laluan?</a></p>
+  </div>
+</section>
+
+<!-- TUKAR KATA LALUAN -->
+<section id="vReset" class="hide">
+  <form class="card" id="fReset">
+    <h2 style="margin-top:0">Kata laluan baru</h2>
+    <label for="newpass">Kata laluan baru (min. 6 aksara)</label><input id="newpass" type="password" minlength="6" required>
+    <div style="height:16px"></div><button type="submit">Simpan kata laluan</button>
+  </form>
+</section>
+
+<!-- TIADA KELUARGA -->
+<section id="vSetup" class="hide">
+  <form class="card" id="fCipta">
+    <h2 style="margin-top:0">Cipta keluarga baru</h2>
+    <p class="mute">Untuk orang pertama dalam keluarga. Kongsi kod jemputan kepada adik-beradik selepas ini.</p>
+    <label for="namaKel">Nama keluarga</label><input id="namaKel" placeholder="cth: Keluarga Syafiq" required>
+    <div style="height:16px"></div><button type="submit">Cipta keluarga</button>
+  </form>
+  <form class="card" id="fSertai">
+    <h2 style="margin-top:0">Sertai keluarga</h2>
+    <label for="kod">Kod jemputan (6 aksara)</label><input id="kod" maxlength="6" autocapitalize="characters" required style="text-transform:uppercase;letter-spacing:.2em">
+    <div style="height:16px"></div><button type="submit" class="ghost">Sertai</button>
+  </form>
+</section>
+
+<!-- UTAMA -->
+<section id="vMain" class="hide">
+<style>
+.kodbox{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.kod{font-size:26px;font-weight:700;letter-spacing:.2em}
+.people{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.person{text-align:left;background:var(--card);color:var(--ink);border:2px solid var(--line);border-radius:16px;padding:12px 14px;min-height:96px;display:block}
+.person.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}
+.person b{display:block;font-size:19px}.person span{font-size:15px;color:var(--mute)}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:middle}
+</style>
+  <div class="card kodbox">
+    <div><div class="mute">Kod jemputan keluarga</div><div class="kod" id="kodKel">——</div></div>
+    <button class="small ghost" id="btnSalin">Salin kod</button>
+  </div>
+  <div class="row" style="justify-content:space-between;margin-top:8px">
+    <h2 style="margin:12px 0 4px;flex:2">Siapa yang diukur?</h2>
+    <button class="small ghost" id="btnTambahOrang" style="flex:0;white-space:nowrap">+ Tambah</button>
+  </div>
+  <div class="people" id="people"></div>
+  <form class="card hide" id="fOrang">
+    <label for="namaOrang">Nama (cth: Mak, Abah, Mak Mertua)</label><input id="namaOrang" required>
+    <label for="tahunLahir">Tahun lahir (pilihan)</label><input id="tahunLahir" type="number" inputmode="numeric" min="1900" max="2026">
+    <div style="height:16px"></div><button type="submit">Simpan</button>
+  </form>
+
+  <!-- MASUKKAN BACAAN -->
+<style>
+.big3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.big3 label{text-align:center;margin:0 0 4px;font-size:16px}
+.big3 input{font-size:34px;font-weight:700;text-align:center;min-height:76px;padding:4px}
+.status{border-radius:16px;padding:16px;margin:12px 0;color:#fff;font-size:18px}
+.status b{display:block;font-size:24px}
+</style>
+  <div id="panel" class="hide">
+    <form class="card" id="fBacaan">
+      <h2 style="margin-top:0" id="tajukBacaan">Bacaan baru</h2>
+      <div class="big3">
+        <div><label for="sys">Atas</label><input id="sys" type="number" inputmode="numeric" min="50" max="300" required></div>
+        <div><label for="dia">Bawah</label><input id="dia" type="number" inputmode="numeric" min="30" max="200" required></div>
+        <div><label for="nadi">Nadi</label><input id="nadi" type="number" inputmode="numeric" min="20" max="250"></div>
+      </div>
+      <label for="catatan">Catatan (pilihan)</label><input id="catatan" placeholder="cth: lepas makan ubat, pening">
+      <div style="height:16px"></div><button type="submit" id="btnSimpan">Simpan bacaan</button>
+    </form>
+    <div id="status"></div>
+
+<style>
+.fig{position:relative;height:240px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:15px;color:var(--mute)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center}
+.stats b{display:block;font-size:24px}.stats span{font-size:14px;color:var(--mute)}
+table{width:100%;border-collapse:collapse;font-size:16px}
+td,th{padding:10px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+td.n{text-align:right;white-space:nowrap;font-weight:700}
+.del{background:none;border:0;color:var(--mute);min-height:44px;width:44px;padding:0;font-size:22px}
+</style>
+    <div class="card">
+      <h2 style="margin-top:0">Purata 7 hari</h2>
+      <div class="stats" id="stats"></div>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">Trend</h2>
+      <div class="legend"><span><i class="dot" style="background:var(--acc)"></i>Atas</span><span><i class="dot" style="background:var(--acc2)"></i>Bawah</span><span>Garis putus: 140 / 90</span></div>
+      <div class="fig" id="fig"><svg id="chart" role="img" aria-label="Graf trend tekanan darah"></svg></div>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">Rekod terkini</h2>
+      <div id="sejarah"></div>
+    </div>
+  </div>
+  <p class="mute">Alat ini untuk memantau sahaja, bukan diagnosis. Sentiasa rujuk doktor tentang bacaan dan ubat. Kecemasan: hubungi 999.</p>
+</section>
+
+<!-- DIALOG PADAM -->
+<div id="dlg" class="hide" style="position:fixed;inset:0;background:#0008;display:grid;place-items:center;padding:16px;z-index:9">
+  <div class="card" style="max-width:420px;width:100%">
+    <p style="margin-top:0"><b>Padam bacaan ini?</b><br><span class="mute">Tindakan ini tidak boleh dibatalkan.</span></p>
+    <div class="row"><button class="ghost" id="dlgNo">Batal</button><button id="dlgYes">Padam</button></div>
+  </div>
+</div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script>
+(() => {
+const SUPABASE_URL = 'https://gdxgrhbhlptxxjdkoxbx.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_l_zK430N3fYypVnZmyJMWw_XU26AaVD';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mem = {};
+const store = {
+  getItem: k => { try { return localStorage.getItem(k); } catch { return mem[k] ?? null; } },
+  setItem: (k, v) => { try { localStorage.setItem(k, v); } catch { mem[k] = v; } },
+  removeItem: k => { try { localStorage.removeItem(k); } catch { delete mem[k]; } }
+};
+
+if (!window.supabase) {
+  $('msg').innerHTML = '<div class="msg err">Gagal memuat sistem. Semak sambungan internet dan muat semula halaman.</div>';
+  return;
+}
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storage: store, persistSession: true, detectSessionInUrl: true } });
+
+let mode = 'masuk', kel = null, orang = [], pilih = null, bacaan = [], padamId = null, akhir = {};
+
+function show(v) { for (const id of ['vLogin','vReset','vSetup','vMain']) $(id).classList.toggle('hide', id !== v); $('btnLogout').classList.toggle('hide', v === 'vLogin'); }
+function say(t, kind = 'info') { $('msg').innerHTML = t ? `<div class="msg ${kind}">${esc(t)}</div>` : ''; if (t) $('msg').scrollIntoView({ block: 'nearest' }); }
+function errMsg(e) {
+  const m = (e && e.message) || String(e);
+  if (/Invalid login/i.test(m)) return 'Email atau kata laluan salah.';
+  if (/Email not confirmed/i.test(m)) return 'Email belum disahkan. Semak peti masuk (dan spam) untuk link pengesahan.';
+  if (/already registered/i.test(m)) return 'Email ini sudah didaftar. Sila log masuk.';
+  if (/Kod tidak sah/.test(m)) return 'Kod jemputan tidak sah.';
+  return 'Ralat: ' + m;
+}
+
+// Status BP (panduan umum, bukan diagnosis)
+function kelas(s, d) {
+  if (s >= 180 || d >= 120) return { c: 'var(--bad)', t: 'Sangat tinggi', n: 'Ukur semula selepas 5 minit berehat. Jika masih tinggi, atau ada sakit dada, sesak nafas, lemah sebelah badan atau pening teruk — dapatkan rawatan segera / hubungi 999.' };
+  if (s >= 140 || d >= 90) return { c: 'var(--warn)', t: 'Tinggi', n: 'Rehat dan ukur semula. Jika kerap tinggi, maklumkan kepada doktor.' };
+  if (s < 90 || d < 60) return { c: 'var(--low)', t: 'Rendah', n: 'Jika rasa pening atau hendak pitam, duduk/baring dan maklumkan doktor.' };
+  return { c: 'var(--ok)', t: 'Normal', n: 'Bacaan dalam julat biasa.' };
+}
+function nadiNota(p) { if (!p) return ''; if (p < 50) return ' Nadi rendah (bawah 50).'; if (p > 100) return ' Nadi laju (atas 100) — pastikan berehat semasa mengukur.'; return ''; }
+const fmt = t => new Date(t).toLocaleString('ms-MY', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+// ---------- AUTH ----------
+function setMode(m) {
+  mode = m;
+  $('tabMasuk').classList.toggle('ghost', m !== 'masuk');
+  $('tabDaftar').classList.toggle('ghost', m !== 'daftar');
+  $('btnLogin').textContent = m === 'masuk' ? 'Log masuk' : 'Daftar';
+  $('pass').autocomplete = m === 'masuk' ? 'current-password' : 'new-password';
+}
+$('tabMasuk').onclick = () => setMode('masuk');
+$('tabDaftar').onclick = () => setMode('daftar');
+
+$('fLogin').onsubmit = async e => {
+  e.preventDefault(); say('');
+  const email = $('email').value.trim(), password = $('pass').value;
+  $('btnLogin').disabled = true;
+  try {
+    if (mode === 'masuk') {
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+    } else {
+      const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } });
+      if (error) throw error;
+      if (!data.session) { say('Pendaftaran berjaya. Semak email anda dan tekan link pengesahan, kemudian log masuk di sini.'); setMode('masuk'); }
+    }
+  } catch (err) { say(errMsg(err), 'err'); }
+  $('btnLogin').disabled = false;
+};
+$('lupa').onclick = async e => {
+  e.preventDefault();
+  const email = $('email').value.trim();
+  if (!email) return say('Isi email dahulu, kemudian tekan "Lupa kata laluan?".', 'err');
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+  say(error ? errMsg(error) : 'Link tukar kata laluan telah dihantar ke email anda.', error ? 'err' : 'info');
+};
+$('fReset').onsubmit = async e => {
+  e.preventDefault();
+  const { error } = await sb.auth.updateUser({ password: $('newpass').value });
+  if (error) return say(errMsg(error), 'err');
+  say('Kata laluan dikemas kini.'); muat();
+};
+$('btnLogout').onclick = async () => { await sb.auth.signOut(); kel = null; pilih = null; say(''); show('vLogin'); };
+
+// ---------- KELUARGA ----------
+let busy = false;
+async function muat() {
+  if (busy) return; busy = true;
+  try { await muat2(); } finally { busy = false; }
+}
+async function muat2() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return show('vLogin');
+  const { data, error } = await sb.from('keluarga').select('id,nama,kod_jemputan').order('dicipta');
+  if (error) return say(errMsg(error), 'err');
+  if (!data.length) { $('subtitle').textContent = session.user.email; return show('vSetup'); }
+  kel = data[0];
+  $('subtitle').textContent = kel.nama;
+  $('kodKel').textContent = kel.kod_jemputan;
+  show('vMain');
+  await muatOrang();
+}
+$('fCipta').onsubmit = async e => {
+  e.preventDefault();
+  const { error } = await sb.rpc('cipta_keluarga', { nama_keluarga: $('namaKel').value.trim() });
+  if (error) return say(errMsg(error), 'err');
+  say('Keluarga dicipta. Tambah warga emas pertama di bawah.'); muat();
+};
+$('fSertai').onsubmit = async e => {
+  e.preventDefault();
+  const { error } = await sb.rpc('sertai_keluarga', { kod: $('kod').value.trim() });
+  if (error) return say(errMsg(error), 'err');
+  say('Berjaya sertai keluarga.'); muat();
+};
+$('btnSalin').onclick = async () => {
+  try { await navigator.clipboard.writeText(kel.kod_jemputan); $('btnSalin').textContent = 'Disalin ✓'; }
+  catch { $('btnSalin').textContent = 'Salin manual'; }
+  setTimeout(() => $('btnSalin').textContent = 'Salin kod', 2000);
+};
+
+// ---------- WARGA EMAS ----------
+async function muatOrang() {
+  const { data, error } = await sb.from('warga_emas').select('id,nama,tahun_lahir').eq('keluarga_id', kel.id).order('nama');
+  if (error) return say(errMsg(error), 'err');
+  orang = data;
+  akhir = {};
+  if (orang.length) {
+    const { data: b } = await sb.from('bacaan').select('warga_emas_id,sistolik,diastolik,nadi,masa').in('warga_emas_id', orang.map(o => o.id)).order('masa', { ascending: false }).limit(200);
+    for (const r of b || []) if (!akhir[r.warga_emas_id]) akhir[r.warga_emas_id] = r;
+  }
+  if (!orang.length) { $('fOrang').classList.remove('hide'); $('panel').classList.add('hide'); }
+  if (pilih && !orang.find(o => o.id === pilih)) pilih = null;
+  if (!pilih && orang.length) pilih = orang[0].id;
+  lukisOrang();
+  if (pilih) await muatBacaan();
+}
+function lukisOrang() {
+  $('people').innerHTML = orang.map(o => {
+    const r = akhir[o.id];
+    const st = r ? kelas(r.sistolik, r.diastolik) : null;
+    const umur = o.tahun_lahir ? ` · ${new Date().getFullYear() - o.tahun_lahir} thn` : '';
+    return `<button type="button" class="person ${o.id === pilih ? 'on' : ''}" data-id="${esc(o.id)}">
+      <b>${esc(o.nama)}</b>
+      <span>${r ? `<i class="dot" style="background:${st.c}"></i>${esc(r.sistolik)}/${esc(r.diastolik)} · ${esc(fmt(r.masa))}` : 'Belum ada bacaan'}${esc(umur)}</span>
+    </button>`;
+  }).join('');
+}
+$('people').onclick = e => {
+  const b = e.target.closest('.person'); if (!b) return;
+  pilih = b.dataset.id; lukisOrang(); $('status').innerHTML = ''; muatBacaan();
+};
+$('btnTambahOrang').onclick = () => { $('fOrang').classList.toggle('hide'); $('namaOrang').focus(); };
+$('fOrang').onsubmit = async e => {
+  e.preventDefault();
+  const tahun = parseInt($('tahunLahir').value, 10);
+  const { data, error } = await sb.from('warga_emas').insert({ keluarga_id: kel.id, nama: $('namaOrang').value.trim(), tahun_lahir: isNaN(tahun) ? null : tahun }).select('id').single();
+  if (error) return say(errMsg(error), 'err');
+  $('fOrang').reset(); $('fOrang').classList.add('hide');
+  pilih = data.id; await muatOrang();
+};
+
+// ---------- BACAAN ----------
+async function muatBacaan() {
+  const o = orang.find(x => x.id === pilih); if (!o) return;
+  $('panel').classList.remove('hide');
+  $('tajukBacaan').textContent = 'Bacaan baru — ' + o.nama;
+  const { data, error } = await sb.from('bacaan').select('id,sistolik,diastolik,nadi,masa,catatan').eq('warga_emas_id', pilih).order('masa', { ascending: false }).limit(60);
+  if (error) return say(errMsg(error), 'err');
+  bacaan = data;
+  lukisStats(); lukisSejarah(); draw();
+}
+$('fBacaan').onsubmit = async e => {
+  e.preventDefault();
+  const s = +$('sys').value, d = +$('dia').value, p = $('nadi').value ? +$('nadi').value : null;
+  if (d >= s) return say('Nombor "Atas" mesti lebih besar daripada "Bawah". Semak semula.', 'err');
+  $('btnSimpan').disabled = true;
+  const { error } = await sb.from('bacaan').insert({ warga_emas_id: pilih, sistolik: s, diastolik: d, nadi: p, catatan: $('catatan').value.trim() || null });
+  $('btnSimpan').disabled = false;
+  if (error) return say(errMsg(error), 'err');
+  say('');
+  const st = kelas(s, d);
+  $('status').innerHTML = `<div class="status" style="background:${st.c}"><b>${esc(st.t)}: ${s}/${d}${p ? ' · nadi ' + p : ''}</b>${esc(st.n + nadiNota(p))}</div>`;
+  $('fBacaan').reset();
+  await muatOrang();
+};
+function lukisStats() {
+  const minggu = bacaan.filter(r => Date.now() - new Date(r.masa) < 7 * 864e5);
+  const avg = k => { const v = minggu.map(r => r[k]).filter(Boolean); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : '—'; };
+  $('stats').innerHTML = minggu.length
+    ? `<div><b>${avg('sistolik')}/${avg('diastolik')}</b><span>BP purata</span></div><div><b>${avg('nadi')}</b><span>Nadi purata</span></div><div><b>${minggu.length}</b><span>Bacaan</span></div>`
+    : '<div class="mute" style="grid-column:1/-1">Tiada bacaan dalam 7 hari lepas.</div>';
+}
+function lukisSejarah() {
+  if (!bacaan.length) { $('sejarah').innerHTML = '<p class="mute">Belum ada rekod. Masukkan bacaan pertama di atas.</p>'; return; }
+  $('sejarah').innerHTML = `<table><tbody>${bacaan.slice(0, 20).map(r => {
+    const st = kelas(r.sistolik, r.diastolik);
+    return `<tr><td>${esc(fmt(r.masa))}${r.catatan ? `<br><span class="mute">${esc(r.catatan)}</span>` : ''}</td>
+      <td class="n"><i class="dot" style="background:${st.c}"></i>${esc(r.sistolik)}/${esc(r.diastolik)}</td>
+      <td class="n">${r.nadi ? esc(r.nadi) + ' ♥' : ''}</td>
+      <td style="width:44px"><button class="del" data-id="${esc(r.id)}" aria-label="Padam">×</button></td></tr>`;
+  }).join('')}</tbody></table>`;
+}
+$('sejarah').onclick = e => { const b = e.target.closest('.del'); if (!b) return; padamId = b.dataset.id; $('dlg').classList.remove('hide'); };
+$('dlgNo').onclick = () => { $('dlg').classList.add('hide'); padamId = null; };
+$('dlgYes').onclick = async () => {
+  $('dlg').classList.add('hide');
+  const { error } = await sb.from('bacaan').delete().eq('id', padamId);
+  padamId = null;
+  if (error) return say(errMsg(error), 'err');
+  await muatOrang();
+};
+
+// ---------- GRAF ----------
+const svg = $('chart');
+function draw() {
+  const W = svg.clientWidth, H = svg.clientHeight;
+  const pts = bacaan.slice(0, 30).reverse();
+  if (!W || pts.length < 2) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="currentColor" opacity=".6" font-size="15">Perlu sekurang-kurangnya 2 bacaan</text>`; return; }
+  const L = 36, R = 10, T = 10, B = 26;
+  const lo = Math.min(50, ...pts.map(p => p.diastolik)) - 5, hi = Math.max(160, ...pts.map(p => p.sistolik)) + 5;
+  const x = i => L + i * (W - L - R) / (pts.length - 1), y = v => T + (hi - v) * (H - T - B) / (hi - lo);
+  const line = k => pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[k]).toFixed(1)}`).join('');
+  const ticks = [60, 90, 120, 140, 160].filter(v => v > lo && v < hi);
+  const dots = k => pts.map((p, i) => `<circle cx="${x(i)}" cy="${y(p[k])}" r="3.5"/>`).join('');
+  svg.innerHTML = `
+    <g font-size="12" fill="currentColor" opacity=".6">${ticks.map(v => `<text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join('')}</g>
+    <g stroke="currentColor" opacity=".15">${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>`).join('')}</g>
+    <g stroke="var(--warn)" stroke-dasharray="5 5" stroke-width="1.5"><line x1="${L}" x2="${W - R}" y1="${y(140)}" y2="${y(140)}"/><line x1="${L}" x2="${W - R}" y1="${y(90)}" y2="${y(90)}"/></g>
+    <path d="${line('sistolik')}" fill="none" stroke="var(--acc)" stroke-width="3"/><g fill="var(--acc)">${dots('sistolik')}</g>
+    <path d="${line('diastolik')}" fill="none" stroke="var(--acc2)" stroke-width="3"/><g fill="var(--acc2)">${dots('diastolik')}</g>
+    <g font-size="12" fill="currentColor" opacity=".6"><text x="${L}" y="${H - 6}">${esc(new Date(pts[0].masa).toLocaleDateString('ms-MY', { day: 'numeric', month: 'short' }))}</text><text x="${W - R}" y="${H - 6}" text-anchor="end">${esc(new Date(pts[pts.length - 1].masa).toLocaleDateString('ms-MY', { day: 'numeric', month: 'short' }))}</text></g>`;
+}
+const ro = new ResizeObserver(draw); ro.observe(svg);
+
+// ---------- MULA ----------
+sb.auth.onAuthStateChange((ev, session) => {
+  if (ev === 'PASSWORD_RECOVERY') { show('vReset'); return; }
+  if (ev === 'SIGNED_IN' && !kel) setTimeout(muat, 0);
+  if (ev === 'SIGNED_OUT') show('vLogin');
+});
+setMode('masuk');
+muat();
+})();
+</script>
+</body>
+</html>
